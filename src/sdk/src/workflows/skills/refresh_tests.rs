@@ -313,6 +313,19 @@ fn the_shared_root_loads_only_user_global_workflows() {
     write_project_workflow(cwd.path(), "private", "This project's.", true);
 
     assert_eq!(ids(&shared), ["babysit"]);
+
+    // The same directory under another spelling, before it exists and after.
+    let dotted = shared.join("..").join("global");
+    assert_eq!(ids(&dotted), ["babysit"]);
+    fs::create_dir_all(&shared).unwrap();
+    assert_eq!(ids(&dotted), ["babysit"]);
+    #[cfg(unix)]
+    {
+        let link = home.path().join("alias");
+        std::os::unix::fs::symlink(&shared, &link).unwrap();
+        assert_eq!(ids(&link), ["babysit"]);
+    }
+
     let scoped = managed_root(&env, cwd.path());
     assert_ne!(shared, scoped);
     assert_eq!(ids(&scoped), ["babysit", "private"]);

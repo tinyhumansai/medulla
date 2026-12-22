@@ -73,6 +73,35 @@ pub(crate) fn shared_managed_root(env: &HashMap<String, String>) -> PathBuf {
     crate::home::medulla_home(env).join("skills").join("global")
 }
 
+/// Whether `root` is the shared managed root, however it is spelled.
+///
+/// An operator can name it through `--dir` with `..` or a symlink, and treating
+/// that as some other directory would let project workflows be written there.
+pub(crate) fn is_shared_managed_root(root: &Path, env: &HashMap<String, String>) -> bool {
+    let shared = shared_managed_root(env);
+    root == shared || resolved(root) == resolved(&shared)
+}
+
+/// `path` with symlinks and `..` resolved as far as it exists on disk.
+///
+/// Unlike [`std::fs::canonicalize`] this accepts a path that is not there yet,
+/// which the shared root is not before its first refresh.
+fn resolved(path: &Path) -> PathBuf {
+    let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        if component == std::path::Component::ParentDir {
+            out.pop();
+            continue;
+        }
+        out.push(component);
+        if let Ok(real) = std::fs::canonicalize(&out) {
+            out = real;
+        }
+    }
+    out
+}
+
 /// Where releases up to 0.8 put the managed skills: the Medulla home itself,
 /// unscoped, so every workspace shared one directory.
 ///

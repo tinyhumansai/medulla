@@ -57,7 +57,7 @@ use crate::workflows::store::FileWorkflowStore;
 use crate::workflows::WorkflowRecord;
 
 use super::install::sync;
-use super::targets::{legacy_managed_root, managed_root, shared_managed_root, spawn_args_at};
+use super::targets::{is_shared_managed_root, legacy_managed_root, managed_root, spawn_args_at};
 use super::{InstallOptions, InstallReport, SkillScope, SkillTarget};
 
 /// Bring the managed skills up to date and return the argv that points a
@@ -171,7 +171,7 @@ pub fn catalog_for_root(
     env: &HashMap<String, String>,
     cwd: &Path,
 ) -> FileWorkflowStore {
-    if root == shared_managed_root(env) {
+    if is_shared_managed_root(root, env) {
         crate::workflows::store::discover_user_global(env, cwd)
     } else {
         crate::workflows::store::discover(env, cwd)

@@ -20,7 +20,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use medulla::workflows::skills::{self, InstallOptions, InstallReport, SkillTarget};
-use medulla::workflows::WorkflowSummary;
+use medulla::workflows::{ops, WorkflowSummary};
 use medulla_tui::cli::{parse_skills_args, SkillsAction, SkillsArgs};
 use serde_json::{json, Value};
 
@@ -176,6 +176,9 @@ fn catalog(
     env: &HashMap<String, String>,
     cwd: &Path,
 ) -> std::sync::Arc<dyn medulla::workflows::WorkflowStore> {
+    // Opened for its side effect: discovery is where a process settles the run
+    // records of one that died, and this command may be the first to look.
+    let _ = ops::discover_store(env, cwd);
     std::sync::Arc::new(skills::catalog_for_root(root, env, cwd))
 }
 

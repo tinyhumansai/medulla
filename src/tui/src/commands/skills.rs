@@ -20,7 +20,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use medulla::workflows::skills::{self, InstallOptions, InstallReport, SkillTarget};
-use medulla::workflows::{ops, WorkflowSummary};
+use medulla::workflows::WorkflowSummary;
 use medulla_tui::cli::{parse_skills_args, SkillsAction, SkillsArgs};
 use serde_json::{json, Value};
 

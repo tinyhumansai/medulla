@@ -107,12 +107,41 @@ pub fn preference(
 /// carries the engine's own policy, and would both load a document naming a
 /// harness this host cannot reach and let an edit introduce one.
 pub fn discover(env: &HashMap<String, String>, cwd: &Path) -> FileWorkflowStore {
+    store_over(workflow_dirs(env, cwd), env, cwd)
+}
+
+/// [`discover`] without the project-local layer: the user-global catalog alone.
+///
+/// For output that more than one workspace reads, where a definition from
+/// `<cwd>/.medulla/workflows` must not appear even if one is added mid-pass.
+pub fn discover_user_global(env: &HashMap<String, String>, cwd: &Path) -> FileWorkflowStore {
+    store_over(vec![medulla_home(env).join("workflows")], env, cwd)
+}
+
+/// A policy-carrying store over `dirs`, with host state at the usual place.
+fn store_over(dirs: Vec<PathBuf>, env: &HashMap<String, String>, cwd: &Path) -> FileWorkflowStore {
     let state_dir = medulla_home(env).join("state").join("workflows");
     with_medulla_policy(FileWorkflowStore::with_workspace_state(
-        workflow_dirs(env, cwd),
-        &state_dir,
-        cwd,
+        dirs, &state_dir, cwd,
     ))
+}
+
+/// Whether `cwd` supplies workflow documents of its own.
+///
+/// Counts files rather than parsing them: a document that does not load still
+/// makes this a workspace with its own catalog. A directory that exists but
+/// cannot be read counts too, since its contents are unknown.
+pub fn has_project_workflows(cwd: &Path) -> bool {
+    match std::fs::read_dir(cwd.join(PROJECT_DIR).join("workflows")) {
+        Ok(entries) => entries.filter_map(Result::ok).any(|entry| {
+            let path = entry.path();
+            path.is_file()
+                && path
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+        }),
+        Err(source) => source.kind() != std::io::ErrorKind::NotFound,
+    }
 }
 
 /// Attach [`MedullaPolicy`] to a store built over explicit directories.

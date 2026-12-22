@@ -318,8 +318,8 @@ fn an_operator_started_claude_is_pointed_at_the_managed_skills() {
         },
     )
     .expect("the managed skill is installable");
-    // The managed root is scoped to the workspace the session opens in, which
-    // here is the scratch directory the pane is pointed at below.
+    // Resolved for the scratch directory the pane is pointed at below, which has
+    // no workflows of its own and so uses the shared managed root.
     let expected = managed_dir(SkillTarget::Claude, &env, dir.path())
         .display()
         .to_string();

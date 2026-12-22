@@ -102,15 +102,9 @@ fn the_managed_scope_resolves_under_the_medulla_home_not_the_operators() {
         root.display()
     );
 
-    // And it is per workspace, because the catalog it renders is: a store
-    // discovered for a directory reads that directory's `.medulla/workflows`
-    // too, so one shared root would let two projects overwrite and prune each
-    // other's skills.
-    assert_ne!(
-        root,
-        managed_root(&env, Path::new("/work/other")),
-        "two workspaces must not share a managed root"
-    );
+    // Every workspace without workflows of its own shares one root: they all
+    // render the same user-global catalog.
+    assert_eq!(root, managed_root(&env, Path::new("/work/other")));
 
     // Each harness gets its own directory, so the path handed to one harness
     // never exposes another's files. Laid out inside like a project root, which

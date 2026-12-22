@@ -2,8 +2,8 @@
 //!
 //! Every path decision lives here so that harness churn — and there will be
 //! churn, Codex's skill support is young — is a one-file change. Nothing in
-//! this module touches the filesystem except [`default_targets`], which only
-//! asks whether a directory exists.
+//! this module writes to the filesystem; [`default_targets`], [`managed_root`],
+//! and [`spawn_args`] only look at what is already there.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -44,31 +44,46 @@ pub fn scope_root(scope: SkillScope, env: &HashMap<String, String>, cwd: &Path) 
 /// being deleted. The home is already per-account (`<root>/<user id>`), so two
 /// accounts on one machine do not share skills.
 ///
-/// Scoped to one workspace, because the catalog it renders is. A store
-/// discovered for `cwd` reads `<cwd>/.medulla/workflows` as well as the
-/// user-global directory, so two projects genuinely have two catalogs — and a
-/// single account-wide directory would let a session opened in one project be
-/// handed the other project's skills, or watch its own be pruned away by the
-/// other project's refresh. Same digest rule as the store's own per-workspace
-/// state, via [`workspace_scope`].
+/// The path is as stable as the catalog allows, because Claude Code records
+/// trust per path and asks again about every new one. Most workspaces have no
+/// workflows of their own and render exactly the user-global catalog, so they
+/// all share [`shared_managed_root`], which the operator can trust once.
+///
+/// A workspace that does have `<cwd>/.medulla/workflows` documents gets a root
+/// of its own, under the store's per-workspace digest ([`workspace_scope`]).
+/// Sharing there would hand its skills to other projects, and let either
+/// project's refresh prune the other's.
+///
+/// [`workspace_scope`]: crate::workflows::store::workspace_scope
 pub fn managed_root(env: &HashMap<String, String>, cwd: &Path) -> PathBuf {
+    if !crate::workflows::store::has_project_workflows(cwd) {
+        return shared_managed_root(env);
+    }
     crate::home::medulla_home(env)
         .join("skills")
         .join("scopes")
         .join(crate::workflows::store::workspace_scope(cwd))
 }
 
+/// The managed root for the user-global catalog: `<medulla home>/skills/global`.
+///
+/// Only user-global workflows may be rendered here, since every workspace
+/// without its own workflows reads it.
+pub(crate) fn shared_managed_root(env: &HashMap<String, String>) -> PathBuf {
+    crate::home::medulla_home(env).join("skills").join("global")
+}
+
 /// Where releases up to 0.8 put the managed skills: the Medulla home itself,
 /// unscoped, so every workspace shared one directory.
 ///
 /// Kept only so [`super::refresh`] can retire what it finds there. Nothing
-/// reads it any more — `--add-dir` points at the scoped root above — so a
+/// reads it any more — `--add-dir` points at [`managed_root`] — so a
 /// leftover here is a directory of files for nobody.
 pub(crate) fn legacy_managed_root(env: &HashMap<String, String>) -> PathBuf {
     crate::home::medulla_home(env)
 }
 
-/// One harness's managed directory: `<medulla home>/<harness>-skills`.
+/// One harness's managed directory: `<managed root>/<harness>-skills`.
 ///
 /// Per harness rather than one shared directory because the thing Medulla hands
 /// the harness is a *directory path* — `--add-dir` for Claude — and that grant
@@ -225,10 +240,21 @@ pub fn spawn_args(
     env: &HashMap<String, String>,
     cwd: &Path,
 ) -> Vec<String> {
+    spawn_args_at(provider, &managed_root(env, cwd))
+}
+
+/// [`spawn_args`] for a managed root the caller has already resolved.
+///
+/// A refresh passes the root it just wrote, so the session cannot be pointed at
+/// a different one because a project workflow came or went in between.
+pub(crate) fn spawn_args_at(
+    provider: crate::protocol::HarnessProvider,
+    root: &Path,
+) -> Vec<String> {
     if provider != crate::protocol::HarnessProvider::Claude {
         return Vec::new();
     }
-    let dir = managed_dir(SkillTarget::Claude, env, cwd);
+    let dir = target_root(SkillTarget::Claude, SkillScope::Managed, root);
     if !skills_dir(SkillTarget::Claude, &dir).is_dir() {
         return Vec::new();
     }

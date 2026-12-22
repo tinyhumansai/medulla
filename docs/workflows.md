@@ -373,8 +373,8 @@ files, and the Medulla home is already per-account. Every workspace without
 workflows of its own uses that one directory. A workspace that has documents in
 `.medulla/workflows` uses `<medulla home>/skills/scopes/<workspace>/claude-skills/`
 instead, where `<workspace>` is a digest of its path, so its skills are never
-handed to a session in another project or pruned by one. Claude loads `.claude/skills/` from an added
-directory, a documented exception to `--add-dir` being only a file-access grant,
+handed to a session in another project or pruned by one. Claude loads
+`.claude/skills/` from an added directory, a documented exception to `--add-dir` being only a file-access grant,
 and the reason this works at all; the `permissions.additionalDirectories`
 *setting* grants access without loading skills. The flag is added only once the
 root actually holds skills, so a store with no workflows changes no argv.
@@ -387,24 +387,10 @@ reports a document it could not parse, pruning is suspended for that pass. An
 unparseable file is simply absent from the listing, and pruning on that would
 delete a good skill because of an unrelated broken edit.
 
-#### Trusting the managed directory
-
-Claude Code asks before it loads an added directory it does not trust, and a yes
-in that dialog lasts for one session only. To stop being asked, trust the
-directory itself once: start Claude Code in it and accept the trust prompt.
-
-```sh
-cd <medulla home>/skills/global/claude-skills && claude
-```
-
-Medulla does not record that trust for you. A project with its own
-`.medulla/workflows` keeps a separate directory, so Claude Code still asks about
-skills that came from a repository.
-
 Two spawns can also happen at once, such as a worker and a task frame coming up
 together, or two sessions opened in the same checkout. Within one root the
-whole load-write-prune pass runs under an exclusive lock on that
-root (`.refresh.lock`), so a pass working from a listing taken before another
+whole load-write-prune pass runs under an exclusive lock on that root
+(`.refresh.lock`), so a pass working from a listing taken before another
 pass's write cannot prune the skill that write just installed. A refresh also
 retires anything left in the unscoped, unlocked `<medulla home>/<harness>-skills`
 root that earlier releases wrote to, under the same marker discipline as every
@@ -440,6 +426,20 @@ there is a way to hand Codex the path. The ACP transport is
 the same story for both: Medulla drives `claude-agent-acp` over stdio and does
 not control the underlying CLI's argv, so this applies to the direct spawn path
 only.
+
+### Trusting the managed directory
+
+Claude Code asks before it loads an added directory it does not trust, and a yes
+in that dialog lasts for one session only. To stop being asked, trust the
+directory itself once: start Claude Code in it and accept the trust prompt.
+
+```sh
+cd <medulla home>/skills/global/claude-skills && claude
+```
+
+Medulla does not record that trust for you. A project with its own
+`.medulla/workflows` keeps a separate directory, so Claude Code still asks about
+skills that came from a repository.
 
 ### Attaching the server
 

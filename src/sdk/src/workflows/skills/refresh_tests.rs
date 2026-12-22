@@ -314,6 +314,11 @@ fn the_shared_root_loads_only_user_global_workflows() {
 
     assert_eq!(ids(&shared), ["babysit"]);
 
+    // A harness's own directory inside it is just as shared.
+    let inside = managed_dir(SkillTarget::Claude, &env, home.path());
+    assert!(inside.starts_with(&shared));
+    assert_eq!(ids(&inside), ["babysit"]);
+
     // The same directory under another spelling, before it exists and after.
     let dotted = shared.join("..").join("global");
     assert_eq!(ids(&dotted), ["babysit"]);

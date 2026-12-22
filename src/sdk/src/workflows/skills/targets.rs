@@ -73,13 +73,14 @@ pub(crate) fn shared_managed_root(env: &HashMap<String, String>) -> PathBuf {
     crate::home::medulla_home(env).join("skills").join("global")
 }
 
-/// Whether `root` is the shared managed root, however it is spelled.
+/// Whether `root` is the shared managed root or lies inside it, however it is
+/// spelled.
 ///
-/// An operator can name it through `--dir` with `..` or a symlink, and treating
-/// that as some other directory would let project workflows be written there.
-pub(crate) fn is_shared_managed_root(root: &Path, env: &HashMap<String, String>) -> bool {
-    let shared = shared_managed_root(env);
-    root == shared || resolved(root) == resolved(&shared)
+/// An operator can name either through `--dir`, with `..` or a symlink, and
+/// treating that as some other directory would let project workflows be written
+/// where every workspace reads them.
+pub(crate) fn is_in_shared_managed_root(root: &Path, env: &HashMap<String, String>) -> bool {
+    resolved(root).starts_with(resolved(&shared_managed_root(env)))
 }
 
 /// `path` with symlinks and `..` resolved as far as it exists on disk.

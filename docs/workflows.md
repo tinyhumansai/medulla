@@ -374,8 +374,8 @@ workflows of its own uses that one directory. A workspace that has documents in
 `.medulla/workflows` uses `<medulla home>/skills/scopes/<workspace>/claude-skills/`
 instead, where `<workspace>` is a digest of its path, so its skills are never
 handed to a session in another project or pruned by one. Claude loads
-`.claude/skills/` from an added directory, a documented exception to `--add-dir` being only a file-access grant,
-and the reason this works at all; the `permissions.additionalDirectories`
+`.claude/skills/` from an added directory, a documented exception to `--add-dir`
+being only a file-access grant, and the reason this works at all; the `permissions.additionalDirectories`
 *setting* grants access without loading skills. The flag is added only once the
 root actually holds skills, so a store with no workflows changes no argv.
 

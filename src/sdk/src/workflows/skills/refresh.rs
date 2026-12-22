@@ -63,8 +63,9 @@ use super::{InstallOptions, InstallReport, SkillScope, SkillTarget};
 /// freshly spawned `provider` at them.
 ///
 /// Drop-in for [`spawn_args`](super::spawn_args): the only difference is that
-/// the directory it advertises is guaranteed to describe the store as it is now. `env` is the *child's* environment, so a session running
-/// against a scratch `MEDULLA_HOME` refreshes and reads that home's skills;
+/// the directory it advertises is guaranteed to describe the store as it is now.
+/// `env` is the *child's* environment, so a session running against a scratch
+/// `MEDULLA_HOME` refreshes and reads that home's skills;
 /// `cwd` is the session's working directory, which is what makes a
 /// project-local workflow visible to a session opened inside that project.
 ///

@@ -180,7 +180,13 @@ for line in open(path, encoding="utf-8"):
     if not line:
         continue
     payload = json.loads(line).get("payload") or {}
-    if needle in json.dumps(payload.get("messages") or []):
+    messages = json.dumps(payload.get("messages") or [])
+    # Codex may also title the conversation, in a separate request that quotes
+    # the task but runs on a model of Codex's own choosing. The preset governs
+    # the task's turn, so only that is judged.
+    if "generate a very short title for a conversation" in messages:
+        continue
+    if needle in messages:
         models.add(payload.get("model") or "")
 assert models, "the ACP leg's task never reached the mock LLM"
 wrong = {model for model in models if model != expected}

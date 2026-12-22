@@ -223,6 +223,119 @@ fn a_provider_without_a_directory_flag_is_left_alone() {
     );
 }
 
+/// Workspaces with no workflows of their own are all pointed at one directory.
+///
+/// Claude Code asks before loading an `--add-dir` it does not trust, and trust
+/// is recorded per path. When every checkout and worktree got a path of its own
+/// the operator was asked again in each, with nothing stable to trust.
+#[test]
+fn workspaces_without_project_workflows_share_one_stable_directory() {
+    let home = TempDir::new().unwrap();
+    let one = TempDir::new().unwrap();
+    let two = TempDir::new().unwrap();
+    let env = env_at(home.path());
+    // An empty project layer contributes nothing, so it must not cost the
+    // workspace its stable path.
+    fs::create_dir_all(project_workflows_dir(two.path())).unwrap();
+
+    write_workflow(&env, "babysit", "Watch a PR.", true);
+    let first = refresh_managed(HarnessProvider::Claude, &env, one.path());
+    assert!(!first.is_empty());
+    assert_eq!(
+        first,
+        refresh_managed(HarnessProvider::Claude, &env, two.path()),
+        "a new workspace must not mean a new directory to trust"
+    );
+
+    // Nor may editing the catalog move it.
+    write_workflow(&env, "triage", "Triage issues.", true);
+    assert_eq!(
+        first,
+        refresh_managed(HarnessProvider::Claude, &env, one.path()),
+        "a catalog edit must not mean a new directory to trust"
+    );
+}
+
+/// A project's own workflows never reach the directory other workspaces share,
+/// including when they are added to a workspace that had been using it.
+#[test]
+fn a_project_workflow_never_enters_the_shared_directory() {
+    let home = TempDir::new().unwrap();
+    let plain = TempDir::new().unwrap();
+    let project = TempDir::new().unwrap();
+    let env = env_at(home.path());
+    write_workflow(&env, "babysit", "Watch a PR.", true);
+
+    let shared = refresh_managed(HarnessProvider::Claude, &env, plain.path());
+    assert_eq!(
+        shared,
+        refresh_managed(HarnessProvider::Claude, &env, project.path())
+    );
+
+    write_project_workflow(project.path(), "private", "This project's.", true);
+    assert_ne!(
+        shared,
+        refresh_managed(HarnessProvider::Claude, &env, project.path())
+    );
+    assert!(managed_skill(&env, project.path(), "private").is_file());
+    assert!(managed_skill(&env, project.path(), "babysit").is_file());
+    assert!(!managed_skill(&env, plain.path(), "private").exists());
+    assert!(managed_skill(&env, plain.path(), "babysit").is_file());
+
+    // And a workspace that drops its own workflows returns to the shared path.
+    fs::remove_file(project_workflows_dir(project.path()).join("private.json")).unwrap();
+    assert_eq!(
+        shared,
+        refresh_managed(HarnessProvider::Claude, &env, project.path())
+    );
+}
+
+/// A writer that resolved the shared root before a project workflow was saved
+/// still loads only the user-global catalog for it.
+#[test]
+fn the_shared_root_loads_only_user_global_workflows() {
+    let home = TempDir::new().unwrap();
+    let cwd = TempDir::new().unwrap();
+    let env = env_at(home.path());
+    write_workflow(&env, "babysit", "Watch a PR.", true);
+    let ids = |root: &Path| -> Vec<String> {
+        let mut ids: Vec<_> = catalog_for_root(root, &env, cwd.path())
+            .load()
+            .workflows
+            .iter()
+            .map(|record| record.summary().id)
+            .collect();
+        ids.sort();
+        ids
+    };
+
+    let shared = managed_root(&env, cwd.path());
+    write_project_workflow(cwd.path(), "private", "This project's.", true);
+
+    assert_eq!(ids(&shared), ["babysit"]);
+
+    // A harness's own directory inside it is just as shared.
+    let inside = managed_dir(SkillTarget::Claude, &env, home.path());
+    assert!(inside.starts_with(&shared));
+    assert_eq!(ids(&inside), ["babysit"]);
+
+    // The same directory under another spelling, before it exists and after.
+    let dotted = shared.join("..").join("global");
+    assert_eq!(ids(&dotted), ["babysit"]);
+    fs::create_dir_all(&shared).unwrap();
+    assert_eq!(ids(&dotted), ["babysit"]);
+    #[cfg(unix)]
+    {
+        let link = home.path().join("alias");
+        std::os::unix::fs::symlink(&shared, &link).unwrap();
+        assert_eq!(ids(&link), ["babysit"]);
+    }
+
+    let scoped = managed_root(&env, cwd.path());
+    assert_ne!(shared, scoped);
+    assert_eq!(ids(&scoped), ["babysit", "private"]);
+}
+
 /// Two workspaces do not share a catalog, so they must not share a managed
 /// directory either.
 ///

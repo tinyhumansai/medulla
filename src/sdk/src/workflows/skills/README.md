@@ -204,7 +204,7 @@ answer and the CLI says so rather than silently doing nothing.
 
 `install` is an operator action, and for the directories a person curates
 (`~/.claude`) that is right: nothing should rewrite their files behind their
-back. The managed scope is different — `<medulla home>/skills/scopes/<workspace>/<harness>-skills`
+back. The managed scope is different — `<medulla home>/skills/global/<harness>-skills`
 is Medulla's own root, read only by harnesses Medulla spawns — and treating it
 the same way left it stale. Authoring a workflow in the TUI, evolving one over MCP,
 disabling one, or deleting one changed what a session should be told, and
@@ -224,17 +224,18 @@ skill of a workflow that still exists — an operator who saved a malformed edit
 would find an unrelated skill gone. When the load reports any error the pass
 installs without pruning: a stale skill is the cheaper mistake.
 
-The root is scoped to the session's working directory, because the catalog it
-renders is: `FileWorkflowStore::discover` layers `<cwd>/.medulla/workflows` under
-the user-global directory, so two projects genuinely have two catalogs. One
-account-wide root would hand a session opened in one project the other project's
-skills, and let either project's prune delete the other's. The scope segment is
-the same path digest the store uses for its own per-workspace state, shared
-rather than re-derived.
+The root's path is kept stable because Claude Code records trust per path and
+asks again about each new one. Workspaces without workflows of their own all
+render the user-global catalog, so they share `skills/global`. A workspace with
+`<cwd>/.medulla/workflows` documents gets `skills/scopes/<workspace>` instead:
+sharing there would hand its skills to other projects, and let either project's
+prune delete the other's. That segment is the same path digest the store uses
+for its own per-workspace state. The shared root is always rendered from the
+user-global layer alone, so a project workflow cannot reach it.
 
-Within one workspace, two spawns can still race — a worker and a task frame come
+Within one root, two spawns can still race — a worker and a task frame come
 up together — so the load, the writes, and the prune all run under an exclusive
-lock on that workspace's root. Without it the losing pass could scan the
+lock on that root. Without it the losing pass could scan the
 directory using a listing taken before the winner's write, decide that skill's
 workflow is absent, and delete it; the operator would find a workflow they had
 just authored missing from the session that came up a moment later. The pass

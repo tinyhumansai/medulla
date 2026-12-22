@@ -49,7 +49,7 @@ mod targets_tests;
 mod tests;
 
 pub use install::{install, installed, sync, uninstall};
-pub use refresh::{refresh_managed, sync_managed};
+pub use refresh::{catalog_for_root, refresh_managed, sync_managed};
 pub use registration::{register, RegistrationOptions, RegistrationOutcome};
 pub use render::{render, render_command, slug_for};
 pub use targets::{

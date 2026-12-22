@@ -24,19 +24,19 @@
 //! * **It prunes.** A deleted or disabled workflow's skill is removed, which is
 //!   the half an operator cannot do by re-running `install`.
 //! * **It only touches Medulla's own root.** The managed scope is
-//!   `<medulla home>/skills/scopes/<workspace>/<harness>-skills`, never the
-//!   operator's `~/.claude`, so an automatic write here cannot disturb a file
-//!   they wrote themselves.
+//!   `<medulla home>/skills/global/<harness>-skills`, or
+//!   `<medulla home>/skills/scopes/<workspace>/<harness>-skills` for a workspace
+//!   with workflows of its own, never the operator's `~/.claude`, so an automatic
+//!   write here cannot disturb a file they wrote themselves.
 //!
 //! Two spawns can happen at once — a worker and a harness pane come up
 //! together, or the operator opens two sessions — so the pass is made safe
-//! against itself in two ways. The root is scoped to the workspace, because the
-//! catalog is: `FileWorkflowStore::discover` layers `<cwd>/.medulla/workflows`
-//! under the user-global directory, so a shared root would hand a session
-//! another project's skills and let either project's prune delete the other's.
-//! And within one workspace the whole load-write-prune pass runs under a
-//! cross-process file lock, so a stale listing cannot prune a skill a newer
-//! pass has just written.
+//! against itself in two ways. A root is shared only by workspaces that render
+//! the same catalog: those without `<cwd>/.medulla/workflows` documents share the
+//! user-global one, and each of the others has its own, so no session is handed
+//! another project's skills and no project's prune deletes another's. And within
+//! one root the whole load-write-prune pass runs under a cross-process file
+//! lock, so a stale listing cannot prune a skill a newer pass has just written.
 //!
 //! The lock ends when the pass does, though, and the child that triggered it
 //! has not started reading yet — so a later refresh can be rewriting a file
@@ -53,19 +53,20 @@ use std::path::{Path, PathBuf};
 use fs2::FileExt;
 
 use crate::protocol::HarnessProvider;
+use crate::workflows::store::FileWorkflowStore;
 use crate::workflows::WorkflowRecord;
 
 use super::install::sync;
-use super::targets::{legacy_managed_root, managed_root, spawn_args};
+use super::targets::{is_in_shared_managed_root, legacy_managed_root, managed_root, spawn_args_at};
 use super::{InstallOptions, InstallReport, SkillScope, SkillTarget};
 
 /// Bring the managed skills up to date and return the argv that points a
 /// freshly spawned `provider` at them.
 ///
-/// Drop-in for [`spawn_args`](super::spawn_args), which it calls last: the only
-/// difference is that the directory it advertises is guaranteed to describe the
-/// store as it is now. `env` is the *child's* environment, so a session running
-/// against a scratch `MEDULLA_HOME` refreshes and reads that home's skills;
+/// Drop-in for [`spawn_args`](super::spawn_args): the only difference is that
+/// the directory it advertises is guaranteed to describe the store as it is now.
+/// `env` is the *child's* environment, so a session running against a scratch
+/// `MEDULLA_HOME` refreshes and reads that home's skills;
 /// `cwd` is the session's working directory, which is what makes a
 /// project-local workflow visible to a session opened inside that project.
 ///
@@ -81,14 +82,17 @@ pub fn refresh_managed(
     env: &HashMap<String, String>,
     cwd: &Path,
 ) -> Vec<String> {
+    let root = managed_root(env, cwd);
     if let Some(target) = managed_target(provider) {
-        if let Err(source) = without_stalling_the_runtime(|| sync_managed(target, env, cwd)) {
+        if let Err(source) =
+            without_stalling_the_runtime(|| sync_managed_at(target, env, cwd, &root))
+        {
             tracing::warn!(
                 "could not refresh the managed skills; the session keeps the ones already installed: {source}"
             );
         }
     }
-    spawn_args(provider, env, cwd)
+    spawn_args_at(provider, &root)
 }
 
 /// Runs a blocking filesystem pass without holding up whatever else the calling
@@ -99,7 +103,7 @@ pub fn refresh_managed(
 /// reaches it from `session_for`, which is synchronous only because the options
 /// it borrows are `!Sync` and so cannot be held across an await. The pass itself
 /// is normally a handful of file reads, but [`RefreshLock`] blocks while another
-/// Medulla process holds the same workspace's lock, and there is no bound on how
+/// Medulla process holds the same root's lock, and there is no bound on how
 /// long that is. Blocking a worker thread for it delays unrelated task events,
 /// cancellation, and watchdog timers on that thread.
 ///
@@ -138,7 +142,7 @@ fn without_stalling_the_runtime<T>(pass: impl FnOnce() -> T) -> T {
 /// which leaves a stale skill behind and is the cheaper of the two mistakes.
 ///
 /// The load, the writes, and the prune all happen under one exclusive lock on
-/// the workspace's managed root, so two spawns racing each other serialize
+/// the managed root, so two spawns racing each other serialize
 /// rather than interleave. Without it the losing pass could scan the directory
 /// with a listing taken before the winner's write and delete the skill it had
 /// just installed — and the operator would see a workflow they had just
@@ -153,10 +157,41 @@ pub fn sync_managed(
     env: &HashMap<String, String>,
     cwd: &Path,
 ) -> io::Result<InstallReport> {
-    let root = managed_root(env, cwd);
-    let _guard = RefreshLock::acquire(&root)?;
+    sync_managed_at(target, env, cwd, &managed_root(env, cwd))
+}
 
-    let report = crate::workflows::store::discover(env, cwd).load();
+/// The workflow store whose catalog belongs under `root`.
+///
+/// Every writer that has resolved a root must load its workflows through this
+/// rather than discovering them separately: the shared managed root may hold
+/// user-global workflows only, and a project workflow can be saved between the
+/// two steps. Any other root gets the full catalog for `cwd`.
+pub fn catalog_for_root(
+    root: &Path,
+    env: &HashMap<String, String>,
+    cwd: &Path,
+) -> FileWorkflowStore {
+    if is_in_shared_managed_root(root, env) {
+        crate::workflows::store::discover_user_global(env, cwd)
+    } else {
+        crate::workflows::store::discover(env, cwd)
+    }
+}
+
+/// [`sync_managed`] into a root the caller has already resolved.
+///
+/// The root decides which catalog is loaded, not the other way round: the
+/// shared root only ever receives user-global workflows, even if a project
+/// workflow is saved in `cwd` after the root was chosen.
+fn sync_managed_at(
+    target: SkillTarget,
+    env: &HashMap<String, String>,
+    cwd: &Path,
+    root: &Path,
+) -> io::Result<InstallReport> {
+    let _guard = RefreshLock::acquire(root)?;
+
+    let report = catalog_for_root(root, env, cwd).load();
     let workflows: Vec<_> = report
         .workflows
         .iter()
@@ -165,7 +200,7 @@ pub fn sync_managed(
     let opts = InstallOptions {
         targets: vec![target],
         scope: SkillScope::Managed,
-        root,
+        root: root.to_path_buf(),
         with_commands: false,
         dry_run: false,
     };
@@ -216,7 +251,7 @@ fn retire_unscoped(
     )
 }
 
-/// An exclusive claim on one workspace's managed skills, released on drop.
+/// An exclusive claim on one managed root's skills, released on drop.
 ///
 /// A lock *file* rather than a lock on one of the skill files, because the
 /// thing being serialized is the whole directory: which files should exist is

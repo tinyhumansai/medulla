@@ -218,8 +218,9 @@ fn an_operator_started_claude_is_handed_medullas_own_tools() {
     std::fs::write(
         &bin,
         format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$@\" > {}\nsleep 30\n",
-            argv.display()
+            // Renamed into place, so the wait below cannot see it half-written.
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" > {r}.tmp && mv {r}.tmp {r}\nsleep 30\n",
+            r = argv.display()
         ),
     )
     .expect("the stand-in harness is writable");
@@ -283,8 +284,9 @@ fn an_operator_started_claude_is_pointed_at_the_managed_skills() {
     std::fs::write(
         &bin,
         format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$@\" > {}\nsleep 30\n",
-            argv.display()
+            // Renamed into place, so the wait below cannot see it half-written.
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" > {r}.tmp && mv {r}.tmp {r}\nsleep 30\n",
+            r = argv.display()
         ),
     )
     .expect("the stand-in harness is writable");
@@ -318,8 +320,8 @@ fn an_operator_started_claude_is_pointed_at_the_managed_skills() {
         },
     )
     .expect("the managed skill is installable");
-    // The managed root is scoped to the workspace the session opens in, which
-    // here is the scratch directory the pane is pointed at below.
+    // Resolved for the scratch directory the pane is pointed at below, which has
+    // no workflows of its own and so uses the shared managed root.
     let expected = managed_dir(SkillTarget::Claude, &env, dir.path())
         .display()
         .to_string();

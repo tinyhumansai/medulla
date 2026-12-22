@@ -89,12 +89,12 @@ pub(crate) fn run_skills_cmd(args: &[String]) -> anyhow::Result<()> {
     let output = match parsed.action {
         SkillsAction::List => list(&opts)?,
         SkillsAction::Install => {
-            let store = ops::discover_store(&env, &cwd);
+            let store = catalog(&root, &env, &cwd);
             let workflows = selected(&store, &parsed.ids)?;
             report_value(&skills::install(&workflows, &opts)?)
         }
         SkillsAction::Sync => {
-            let store = ops::discover_store(&env, &cwd);
+            let store = catalog(&root, &env, &cwd);
             // The named ids, exactly as `install` reads them. Syncing the whole
             // store when one workflow was named would rewrite skills the
             // operator did not ask about; `--prune` alongside ids is refused by
@@ -167,6 +167,16 @@ fn resolve_root(parsed: &SkillsArgs, env: &HashMap<String, String>, cwd: &Path) 
         }
         None => skills::scope_root(parsed.scope, env, cwd),
     }
+}
+
+/// The store to install from, chosen by the root being written so that a
+/// project workflow never reaches the managed root other workspaces share.
+fn catalog(
+    root: &Path,
+    env: &HashMap<String, String>,
+    cwd: &Path,
+) -> std::sync::Arc<dyn medulla::workflows::WorkflowStore> {
+    std::sync::Arc::new(skills::catalog_for_root(root, env, cwd))
 }
 
 /// The workflows to install: the named ids, or every one in the store.

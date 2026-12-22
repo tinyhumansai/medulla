@@ -290,6 +290,34 @@ fn a_project_workflow_never_enters_the_shared_directory() {
     );
 }
 
+/// A writer that resolved the shared root before a project workflow was saved
+/// still loads only the user-global catalog for it.
+#[test]
+fn the_shared_root_loads_only_user_global_workflows() {
+    let home = TempDir::new().unwrap();
+    let cwd = TempDir::new().unwrap();
+    let env = env_at(home.path());
+    write_workflow(&env, "babysit", "Watch a PR.", true);
+    let ids = |root: &Path| -> Vec<String> {
+        let mut ids: Vec<_> = catalog_for_root(root, &env, cwd.path())
+            .load()
+            .workflows
+            .iter()
+            .map(|record| record.summary().id)
+            .collect();
+        ids.sort();
+        ids
+    };
+
+    let shared = managed_root(&env, cwd.path());
+    write_project_workflow(cwd.path(), "private", "This project's.", true);
+
+    assert_eq!(ids(&shared), ["babysit"]);
+    let scoped = managed_root(&env, cwd.path());
+    assert_ne!(shared, scoped);
+    assert_eq!(ids(&scoped), ["babysit", "private"]);
+}
+
 /// Two workspaces do not share a catalog, so they must not share a managed
 /// directory either.
 ///

@@ -53,6 +53,7 @@ use std::path::{Path, PathBuf};
 use fs2::FileExt;
 
 use crate::protocol::HarnessProvider;
+use crate::workflows::store::FileWorkflowStore;
 use crate::workflows::WorkflowRecord;
 
 use super::install::sync;
@@ -159,6 +160,24 @@ pub fn sync_managed(
     sync_managed_at(target, env, cwd, &managed_root(env, cwd))
 }
 
+/// The workflow store whose catalog belongs under `root`.
+///
+/// Every writer that has resolved a root must load its workflows through this
+/// rather than discovering them separately: the shared managed root may hold
+/// user-global workflows only, and a project workflow can be saved between the
+/// two steps. Any other root gets the full catalog for `cwd`.
+pub fn catalog_for_root(
+    root: &Path,
+    env: &HashMap<String, String>,
+    cwd: &Path,
+) -> FileWorkflowStore {
+    if root == shared_managed_root(env) {
+        crate::workflows::store::discover_user_global(env, cwd)
+    } else {
+        crate::workflows::store::discover(env, cwd)
+    }
+}
+
 /// [`sync_managed`] into a root the caller has already resolved.
 ///
 /// The root decides which catalog is loaded, not the other way round: the
@@ -172,12 +191,7 @@ fn sync_managed_at(
 ) -> io::Result<InstallReport> {
     let _guard = RefreshLock::acquire(root)?;
 
-    let store = if root == shared_managed_root(env) {
-        crate::workflows::store::discover_user_global(env, cwd)
-    } else {
-        crate::workflows::store::discover(env, cwd)
-    };
-    let report = store.load();
+    let report = catalog_for_root(root, env, cwd).load();
     let workflows: Vec<_> = report
         .workflows
         .iter()
